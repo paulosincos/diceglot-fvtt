@@ -139,6 +139,14 @@ test('modifiers one after the other, from left to right', () => {
   ]);
 });
 
+test('a die that was dropped does not explode, and is not rolled again', () => {
+  // Every die given has to be used, so a draw for a dropped die fails here.
+  for (const formula of ['4d6kh1x1', '4d6kh1xo1', '4d6kh1x2=1', '4d6kh1r1', '4d6kh1rr1', '4d6kh1r2=1']) assert.equal(total(formula, [[6, 1, 2, 3, 4]]), 4, formula);
+  assert.equal(total('4d6kl1x1', [[6, 1, 2, 3, 4, 5]]), 6);
+  assert.equal(total('4d6dl1x4', [[6, 1, 2, 3, 4, 5]]), 14);
+  assert.equal(total('4d6x1kh1', [[6, 1, 2, 3, 4, 5]]), 5);
+});
+
 test('Fate dice and coins', () => {
   all([
     ['4df', [[3, 1, 3, 3, 2]], 1],
@@ -174,6 +182,17 @@ test('pools compare the total of each expression', () => {
     ['{{2d6, 1d8}kh}cs>6', [[6, 2, 3], [8, 7]], 1],
     ['{12}cs>5', [], 1],
   ]);
+});
+
+test('the modifiers of a pool act from left to right, as the ones of dice do', () => {
+  const dice: [number, ...number[]][] = [[6, 1, 2, 6]];
+  assert.equal(total('{1d6, 1d6, 1d6}dh1kh1', dice), 2);
+  assert.equal(total('3d6dh1kh1', dice), 2);
+  assert.equal(total('{1d6, 1d6, 1d6}kh2dl1', dice), 6);
+  assert.equal(total('{1d6, 1d6, 1d6}dl1kl1', dice), 2);
+  assert.equal(total('{1d6, 1d6, 1d6}kh1dh1', dice), 0);
+  assert.equal(total('{1d6, 1d6, 1d6}dh1kh2cs>1', dice), 1);
+  assert.equal(engine.rollTotal('{1d6, 1d8, 1d10}dh1kh1', { average: true }), 4.5);
 });
 
 test('functions', () => {
