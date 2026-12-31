@@ -78,5 +78,6 @@ The documentation contradicts itself, or does not say. This is what the package 
 | `x3=6` | "Up to a maximum number of times", and `x1` is the same as `xo` | The limit is for each die |
 | `r2=1` | One example: `r1=1` rolls a single 1 again | The limit is for all the dice of the term |
 | `dl5` with fewer than 5 dice | All of them stay | All of them stay |
+| `x`, `r` and `rr` after a `k` or a `d`, as in `4d6kh1x1` | Only that the modifiers act from left to right | Only the dice that are kept explode, or are rolled again |
 | The order of `+`, `-`, `*`, `/` and `%` | Nothing | As in JavaScript |
 | A number of dice that is below zero, or has a fraction | Nothing | Below zero rolls nothing, and a fraction is rounded |

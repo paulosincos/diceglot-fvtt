@@ -323,13 +323,13 @@ class Parser {
       case 'x': {
         const limit = this.limit();
         const target = this.target(name);
-        if (limit !== null && target) return [name === 'r' ? rerollFirst(limit, target) : { type: 'explode', times: limit, targets: [target] }];
-        return [{ type: name === 'r' ? 'reroll' : 'explode', times: name === 'r' ? 1 : ENDLESS, targets: target ? [target] : [] }];
+        if (limit !== null && target) return [name === 'r' ? rerollFirst(limit, target) : { type: 'explode', among: 'kept', times: limit, targets: [target] }];
+        return [{ type: name === 'r' ? 'reroll' : 'explode', among: 'kept', times: name === 'r' ? 1 : ENDLESS, targets: target ? [target] : [] }];
       }
       case 'rr':
       case 'xo': {
         const target = this.target(name);
-        return [{ type: name === 'rr' ? 'reroll' : 'explode', times: name === 'rr' ? ENDLESS : 1, targets: target ? [target] : [] }];
+        return [{ type: name === 'rr' ? 'reroll' : 'explode', among: 'kept', times: name === 'rr' ? ENDLESS : 1, targets: target ? [target] : [] }];
       }
       case 'cs':
         return [{ type: 'count', successes: [this.target(name) ?? this.extreme(name, highest, start)] }];
