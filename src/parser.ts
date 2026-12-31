@@ -1,4 +1,4 @@
-import { DiceError, MAX_NUMBER, TextReader, isDigit, isNameStart, isWord, message, textMessage } from 'diceglot';
+import { DiceError, MAX_NUMBER, TextReader, isDigit, isNameStart, isWord, message } from 'diceglot';
 import type { Comparison, Faces, FormulaArg, FormulaNode, Notation, ReadContext, Reading, StepInput, Target } from 'diceglot';
 import { FUNCTIONS } from './functions.ts';
 import { deduct, drop, parity, rerollFirst, subtract } from './modifiers.ts';
@@ -365,7 +365,7 @@ class Parser {
   /** The number of `kh2` or `min3`, or null when there is none. */
   private written(name: string): number | null {
     const c = this.r.peek();
-    if (c === '(' || c === '@') throw new DiceError(textMessage(`"${name}" needs a written number, such as ${name}2: a value in parentheses or with "@" does not work here yet.`));
+    if (c === '(' || c === '@') throw new DiceError(message('writtenNumber', { name }));
     return this.r.readInteger();
   }
 

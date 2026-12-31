@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- It needs diceglot 2.4.0 or later. The error that was only an English text has a code now, so a program can translate it: `writtenNumber`, for `kh(@n)` and the others that need a written number. Before, it had the code `text`. Every formula rolls as before.
+
 ## 2.1.0
 
 2026-12-31
