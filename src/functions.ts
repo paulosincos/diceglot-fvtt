@@ -3,15 +3,7 @@
  * source of the engine. They are always the same, so they are part of the notation and not of the settings.
  */
 import { message } from 'diceglot';
-import type { FunctionArg, FunctionContext, RolledItem, RollFunction } from 'diceglot';
-
-/** The only result of an argument, as a number. */
-function single(arg: FunctionArg, ctx: FunctionContext): { value: number; item: RolledItem } {
-  const { items } = arg.roll();
-  if (items.length !== 1) ctx.fail(message('listHere'));
-  const [item] = items;
-  return { value: item.value.kind === 'number' ? item.value.value : ctx.fail(message('notNumber')), item };
-}
+import type { RollFunction } from 'diceglot';
 
 const ofOne = (map: (value: number) => number): RollFunction => ({ args: { min: 1, max: 1 }, map });
 
@@ -19,7 +11,7 @@ const ofOne = (map: (value: number) => number): RollFunction => ({ args: { min: 
 const ofMany = (min: number, max: number | null, calculate: (...values: number[]) => number): RollFunction => ({
   args: { min, max },
   evaluate(args, ctx) {
-    const rolled = args.map((arg) => single(arg, ctx));
+    const rolled = args.map((arg) => arg.number());
     const value = calculate(...rolled.map((one) => one.value));
     if (!Number.isFinite(value)) ctx.fail(message('notFinite'));
     return { items: [{ value: { kind: 'number', value }, dice: rolled.flatMap(({ item }) => item.dice) }] };
@@ -29,8 +21,8 @@ const ofMany = (min: number, max: number | null, calculate: (...values: number[]
 /** The argument with the best total. The dice of the others are dropped. */
 const best = (better: (a: number, b: number) => boolean): RollFunction => ({
   args: { min: 1, max: null },
-  evaluate(args, ctx) {
-    const rolled = args.map((arg) => single(arg, ctx));
+  evaluate(args) {
+    const rolled = args.map((arg) => arg.number());
     return { items: [rolled.reduce((a, b) => (better(b.value, a.value) ? b : a)).item] };
   },
 });
