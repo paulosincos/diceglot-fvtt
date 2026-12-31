@@ -273,7 +273,8 @@ test('what would roll in another way is refused (Safeguard SF2)', () => {
   for (const formula of ['10d6cs=6x6', '4d6cs>3kh2', '4d6cs>3cf1', '4d6evendf1', '4d6df1cs6', '4d6ms3ms2', '4d6ms3cs6', '4d6cs6df1df2']) assert.equal(code(formula), 'repeatedModifier', formula);
   for (const formula of ['4d6kh(@n)', '4d6dl@n', '4d6min(2)', '4d6max(1d4)', '{1d6, 2}kh(1)']) {
     const result = engine.tryRoll(formula);
-    assert.match(result.ok ? '' : result.error.text, /needs a written number/, formula);
+    assert.equal(result.ok ? null : result.error.code, 'writtenNumber', formula);
+    assert.match(result.ok ? '' : result.error.text, /^"\w+" needs a written number/, formula);
   }
 });
 
