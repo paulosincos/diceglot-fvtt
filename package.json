@@ -1,6 +1,6 @@
 {
   "name": "diceglot-fvtt",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Reads Foundry VTT dice notation, for the diceglot engine. Not affiliated with Foundry Gaming LLC.",
   "keywords": [
     "dice",
