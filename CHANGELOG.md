@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 2.3.0
+
+2026-12-31
+
 - It needs diceglot 2.5.0 or later.
 - Fixed: the modifiers of a pool act from left to right, as the documentation says. Before, `kh` and `kl` came first, so `{1d6, 1d8, 1d10}dh1kh1` dropped everything and gave 0.
 - Fixed: a die that was dropped does not explode, and is not rolled again. Before, `4d6kh1x1` added a die for each 1 that `kh1` had dropped. A formula with `x`, `xo`, `r` or `rr` after a modifier that keeps or drops can take fewer random numbers now, and so give another result with the same seed.
