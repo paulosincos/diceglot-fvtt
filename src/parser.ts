@@ -25,7 +25,7 @@ type Kind = 'die' | 'fate' | 'coin' | 'pool';
 
 const KEEP_AND_DROP = ['kh', 'kl', 'k', 'dh', 'dl', 'd'];
 
-/** The modifiers that each kind of term takes. The reader takes the longest name that fits. */
+/** The modifiers that each kind of term takes. `split` says how the letters of a formula are cut into these names. */
 const MODIFIERS: Readonly<Record<Kind, readonly string[]>> = {
   die: [...KEEP_AND_DROP, 'r', 'rr', 'x', 'xo', 'min', 'max', 'cs', 'cf', 'df', 'sf', 'ms', 'even', 'odd'],
   fate: [...KEEP_AND_DROP, 'r', 'rr'],
@@ -225,7 +225,7 @@ class Parser {
     r.expect('}');
     const stepsStart = r.position;
     const { steps } = this.modifiers('pool', null);
-    return build.group({ args, steps: args.length === 1 ? steps.flatMap(onePiece) : steps, stepsStart, start, end: r.position });
+    return build.group({ args, steps: args.length === 1 ? onePiece(steps) : steps, stepsStart, start, end: r.position });
   }
 
   // Dice
@@ -269,15 +269,14 @@ class Parser {
     const steps: StepInput[] = [];
     let margin: Modified['margin'] = null;
     let counted: { name: string; successes: Target[] } | null = null;
+    // The names of the letters at the cursor that were not read yet: a name with another one after it takes nothing.
+    let names: readonly string[] = [];
     while (isNameStart(r.peek())) {
       const start = r.position;
-      const word = /^[a-z]*/i.exec(r.rest())?.[0] ?? '';
-      const external = this.context.modifiers.get(word);
-      const name = external ? word : longest(MODIFIERS[kind], word);
-      if (name === null) {
-        const other = longest(ALL_MODIFIERS, word);
-        throw new DiceError(kind === 'pool' && other !== null ? message('modifierGroup', { name: other }) : message('unknownModifier', { name: word || r.readName(), pos: start + 1 }));
-      }
+      if (names.length === 0) names = this.names(kind);
+      const [name] = names;
+      names = names.slice(1);
+      const external = MODIFIERS[kind].includes(name) ? undefined : this.context.modifiers.get(name);
       // Safeguard SF2 (docs/safeguards.md): what the engine would roll in another way is refused, and not rolled wrong.
       const fits = counted === null || (margin === null && name === 'ms') || (counted.name === 'cs' && name === 'df' && margin === null);
       if (!fits) throw new DiceError(message('repeatedModifier', { name, pos: start + 1 }));
@@ -303,6 +302,25 @@ class Parser {
     return { steps, margin };
   }
 
+  /**
+   * The names of the modifiers in the letters at the cursor: `xodd` is `x` and `odd`. The names of the notation go first, so a modifier
+   * of the program never changes how a formula without it reads.
+   */
+  private names(kind: Kind): readonly string[] {
+    const { r } = this;
+    const word = /^[a-z]*/i.exec(r.rest())?.[0] ?? '';
+    const { modifiers } = this.context;
+    const names = modifiers.has(word) ? [word] : (split(MODIFIERS[kind], word) ?? split([...MODIFIERS[kind], ...modifiers.keys()], word));
+    if (names) return names;
+    // In a pool, a modifier that exists is only in the wrong place.
+    const other = kind === 'pool' ? split(ALL_MODIFIERS, word)?.find((name) => !MODIFIERS.pool.includes(name)) : undefined;
+    if (other !== undefined) throw new DiceError(message('modifierGroup', { name: other }));
+    let read = 0;
+    for (let name = longest(MODIFIERS[kind], word); name !== null; name = longest(MODIFIERS[kind], word.slice(read))) read += name.length;
+    r.position += read;
+    throw new DiceError(message('unknownModifier', { name: word.slice(read) || r.readName(), pos: r.position + 1 }));
+  }
+
   private step(name: string, start: number, highest: number | null): StepInput[] {
     switch (name) {
       case 'k':
@@ -316,7 +334,7 @@ class Parser {
       case 'min':
       case 'max': {
         const bound = this.written(name);
-        if (bound === null) return [];
+        if (bound === null) throw new DiceError(message('conditionNumber', { condition: name }));
         return [name === 'min' ? { type: 'clamp', low: bound } : { type: 'clamp', high: bound }];
       }
       case 'r':
@@ -386,7 +404,8 @@ class Parser {
     const start = r.position;
     const op = COMPARISONS.find((text) => r.startsWith(text));
     if (op) r.position += op.length;
-    const value = this.value();
+    // Only after a comparison: in `cs-1`, the sign is the one of a calculation.
+    const value = op && r.peek() === '-' && isDigit(r.peek(1)) ? this.below() : this.value();
     if (value) return { op: op ?? '=', value, start, end: r.position };
     if (op) throw new DiceError(message('conditionNumber', { condition: name + op }));
     return null;
@@ -398,6 +417,13 @@ class Parser {
     const value = this.value();
     if (!value) throw new DiceError(message('conditionNumber', { condition: 'ms' }));
     return value;
+  }
+
+  /** A number below zero, such as the -1 of `4dfr=-1`. */
+  private below(): FormulaNode {
+    const start = this.r.position++;
+    const expr = this.value() as FormulaNode;
+    return this.context.build.sign({ sign: '-', expr, start, end: expr.end });
   }
 
   private value(): FormulaNode | null {
@@ -412,14 +438,44 @@ class Parser {
 }
 
 /**
- * The step of a pool with one expression. The engine looks at the dice in it, and a pool looks at its total: one piece,
- * which stays in any `kh` and leaves only in a drop of one.
+ * The steps of a pool with one expression. The engine looks at the dice in it, and a pool looks at its total: one piece,
+ * which stays in any `kh` and leaves only in a drop of one. A piece that left is not counted.
  */
-function onePiece(step: StepInput): StepInput[] {
-  if (step.type === 'keep') return step.count === 0 ? [step] : [];
-  if (step.type === 'count') return [{ ...step, counts: 'total' }];
-  if (step.type === 'custom' && KEEP_AND_DROP.includes(step.name)) return step.number === 1 ? [{ type: 'keep', which: 'high', count: 0 }] : [];
-  return [step];
+function onePiece(steps: readonly StepInput[]): StepInput[] {
+  const out: StepInput = { type: 'keep', which: 'high', count: 0 };
+  let left = false;
+  return steps.flatMap((step): StepInput[] => {
+    // With no dice kept, a count of the dice is 0.
+    if (step.type === 'count') return [left ? step : { ...step, counts: 'total' }];
+    let leaves: boolean;
+    if (step.type === 'keep') leaves = step.count === 0;
+    else if (step.type === 'custom' && KEEP_AND_DROP.includes(step.name)) leaves = step.number === 1;
+    else return [step];
+    if (left || !leaves) return [];
+    left = true;
+    return [out];
+  });
+}
+
+/**
+ * Cuts `word` into names, with nothing left: the fewest names, and the longest one first. Null when it cannot be done. `xodd` is `x` and
+ * `odd`, and not `xo`, `d` and `d`.
+ */
+function split(names: readonly string[], word: string): string[] | null {
+  /** From each place to the end: how many names, and the first one. */
+  const best: { count: number; name: string }[] = Array.from({ length: word.length + 1 }, () => ({ count: Infinity, name: '' }));
+  best[word.length].count = 0;
+  for (let at = word.length - 1; at >= 0; at--) {
+    for (const name of names) {
+      if (!word.startsWith(name, at)) continue;
+      const count = 1 + best[at + name.length].count;
+      if (count < best[at].count || (count === best[at].count && name.length > best[at].name.length)) best[at] = { count, name };
+    }
+  }
+  if (word === '' || best[0].count === Infinity) return null;
+  const found: string[] = [];
+  for (let at = 0; at < word.length; at += best[at].name.length) found.push(best[at].name);
+  return found;
 }
 
 /** The longest name that `word` starts with, or null. */
