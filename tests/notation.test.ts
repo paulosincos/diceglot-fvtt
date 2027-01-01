@@ -1,8 +1,9 @@
 // The expected totals are worked out by hand, from what the public documentation of Foundry VTT says.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { random } from 'diceglot';
+import { createEngine, random, rpgdiceroller } from 'diceglot';
 import type { Resolved } from 'diceglot';
+import { fvtt } from '../src/index.ts';
 import { code, engine, faces, total } from './helpers.ts';
 
 type Case = [formula: string, dice: [number, ...number[]][], total: number];
@@ -269,8 +270,8 @@ test('a wrong formula says what is wrong', () => {
     '1d6[fire': 'missingBracket',
     '1d6zz': 'unknownModifier',
     '1d6X': 'unknownModifier',
-    '4dfcs1': 'unknownModifier',
-    '4dfx': 'unknownModifier',
+    '4dfcs1': 'modifierDice',
+    '4dfx': 'modifierDice',
     '{1d6, 2}x': 'modifierGroup',
     '1d6cs>': 'conditionNumber',
     '1d(1d6)cs': 'conditionNumber',
@@ -427,4 +428,43 @@ test('the highlight, the remainder and a count with a fraction', () => {
   assert.equal(total('(5 / 2)d6', [[6, 1, 2, 3]]), 6);
   assert.equal(total('4dfr', [[3, 1, 2, 3, 3, 3]]), 3);
   assert.equal(code('2d6ms>=12'), 'conditionNumber');
+});
+
+test('what can never happen gives a note, and the roll goes on', () => {
+  const notes = (formula: string) => engine.roll(formula, { limits: { dice: 100 } }).notes.map(({ code, vars }) => [code, vars]);
+  assert.deepEqual(notes('3d6x10'), [['neverMatches', { text: 'x10', pos: 4 }]]);
+  assert.deepEqual(notes('1 + 4d6kh3rr=7'), [['neverMatches', { text: 'rr=7', pos: 11 }]]);
+  for (const formula of ['3d6xo0', '3d6r<1', '3d6xo>6', '3d6xo>=7', '3d6r<=0', '3d6xo=2.5', '4dfr=2', '4dfr<-1']) assert.deepEqual(notes(formula).map(([code]) => code), ['neverMatches'], formula);
+  for (const formula of ['3d6xo', '3d6xo6', '3d6xo>5', '3d6xo>=6', '3d6r<2', '3d6r<=1', '4dfr=-1', '4dfr<0', '3d6min8r8', '3d(6)xo10', '3d6xo(10)']) assert.deepEqual(notes(formula), [], formula);
+});
+
+test('the dice that a count of the package looks at have its mark', () => {
+  const shown = (formula: string, ...values: number[]) => engine.roll(formula, { random: faces([6, ...values]) }).breakdown;
+  assert.equal(shown('4d6even', 1, 2, 3, 4), '[1, 2*, 3, 4*]');
+  assert.equal(shown('4d6odd', 1, 2, 3, 4), '[1*, 2, 3*, 4]');
+  assert.equal(shown('4d6df1', 1, 2, 1, 4), '[1-, 2, 1-, 4]');
+  assert.equal(shown('4d6sf<=2', 1, 2, 3, 4), '[1-, 2-, 3, 4]');
+  // A die that is out counts for nothing.
+  assert.equal(shown('3d6dh1even', 2, 6, 4), '[2*, 6d, 4*]');
+});
+
+test('a modifier that is not for these dice says which dice they are', () => {
+  const error = (formula: string) => {
+    const result = engine.tryRoll(formula);
+    return result.ok ? null : [result.error.code, result.error.vars];
+  };
+  assert.deepEqual(error('1 + 4dfkhx'), ['modifierDice', { name: 'x', pos: 10, dice: '4df' }]);
+  assert.deepEqual(error('3dckh1'), ['modifierDice', { name: 'kh', pos: 4, dice: '3dc' }]);
+  assert.deepEqual(error('(2)d6c'), ['modifierDice', { name: 'c', pos: 6, dice: '(2)d6' }]);
+  assert.deepEqual(error('4d6q'), ['unknownModifier', { name: 'q', pos: 4 }]);
+});
+
+test('the error of another notation suggests this one, when it reads the formula', () => {
+  const other = createEngine({ notation: [rpgdiceroller, fvtt] });
+  const suggested = (formula: string) => {
+    const result = other.tryRoll(formula);
+    return result.ok ? null : result.otherNotation;
+  };
+  assert.equal(suggested('4d6rr1kh3'), 'fvtt');
+  assert.equal(suggested('4d6??'), undefined);
 });
