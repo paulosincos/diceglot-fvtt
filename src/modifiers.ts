@@ -5,16 +5,20 @@
 import type { DiceModifier, StepInput, Target } from 'diceglot';
 
 /**
- * Each die kept is worth `points`, and not its value. The count before it matches nothing: it is there because an
+ * Each die kept is worth `points`, and not its value, and the ones of `marked` have a mark, as the ones of a count. The count before it matches nothing: it is there because an
  * average of these has no meaning, and the engine refuses the average of a count.
  */
-function scoring(name: string, target: Target | null, points: (value: number, failed: boolean) => number): StepInput[] {
+function scoring(name: string, target: Target | null, points: (value: number, met: boolean) => number, as: 'success' | 'failure', marked: (value: number, met: boolean) => boolean): StepInput[] {
   const modifier: DiceModifier = {
     takes: target ? 'target' : 'nothing',
     required: false,
     groups: false,
     average: false,
-    apply: (dice, { test }) => dice.score((value) => points(value, test?.(value) ?? false)),
+    apply(dice, { test }) {
+      const met = (value: number): boolean => test?.(value) ?? false;
+      dice.score((value) => points(value, met(value)));
+      for (const piece of dice.kept) if (marked(piece.value, met(piece.value))) dice.mark(piece, as);
+    },
   };
   return [
     { type: 'count', successes: [] },
@@ -23,13 +27,16 @@ function scoring(name: string, target: Target | null, points: (value: number, fa
 }
 
 /** `even` and `odd`: how many dice show an even, or an odd, number. */
-export const parity = (name: 'even' | 'odd'): StepInput[] => scoring(name, null, (value) => Number((value % 2 === 0) === (name === 'even')));
+export const parity = (name: 'even' | 'odd'): StepInput[] => {
+  const counts = (value: number): boolean => (value % 2 === 0) === (name === 'even');
+  return scoring(name, null, (value) => Number(counts(value)), 'success', counts);
+};
 
 /** `df` with no count before it: a failure is worth -1, and the other dice their value. */
-export const deduct = (target: Target): StepInput[] => scoring('df', target, (value, failed) => (failed ? -1 : value));
+export const deduct = (target: Target): StepInput[] => scoring('df', target, (value, failed) => (failed ? -1 : value), 'failure', (_value, failed) => failed);
 
 /** `sf`: the value of a failure is subtracted. */
-export const subtract = (target: Target): StepInput[] => scoring('sf', target, (value, failed) => (failed ? -value : value));
+export const subtract = (target: Target): StepInput[] => scoring('sf', target, (value, failed) => (failed ? -value : value), 'failure', (_value, failed) => failed);
 
 /** `dl2` and `dh2`. With fewer dice than the ones to drop, all of them stay, as the documentation says. */
 export function drop(name: string, which: 'high' | 'low', count: number): StepInput {

@@ -8,6 +8,12 @@
 - Fixed: a modifier of the program can have another one right after it, as in `4d6topkh1`.
 - Fixed: the error of `{1d6, 1d6}df1` names `df`, and not a `d`.
 - After a comparison, a target can be below zero, as in `4dfr=-1`.
+- The dice that count for `even`, `odd`, `df` and `sf` have a mark in the breakdown and in `outcome.dice` (DF13). The totals are the same.
+- An explosion or a reroll that no face can start, such as `3d6x10`, has a note in `outcome.notes` (DF12).
+- The error of a modifier that is not for these dice, as in `4dfx`, says so, with the code `modifierDice` (DF14).
+- The error of another notation of the program suggests this one when it reads the formula (`otherNotation`).
+- It needs diceglot 2.6.0 or later.
+- For who works on the package: a new setup, the same in the five packages of notations, and a CI that tries the packed file and two versions of the engine.
 
 ## 2.3.0
 

@@ -1,5 +1,5 @@
 import { DiceError, MAX_NUMBER, TextReader, isDigit, isNameStart, isWord, message } from 'diceglot';
-import type { Comparison, Faces, FormulaArg, FormulaNode, Notation, ReadContext, Reading, StepInput, Target } from 'diceglot';
+import type { DiceMessage, Comparison, Faces, FormulaArg, FormulaNode, Notation, ReadContext, NotedReading, StepInput, Target } from 'diceglot';
 import { FUNCTIONS } from './functions.ts';
 import { deduct, drop, parity, rerollFirst, subtract } from './modifiers.ts';
 
@@ -50,10 +50,23 @@ interface Modified {
   margin: { value: FormulaNode; start: number } | null;
 }
 
-function parse(text: string, context: ReadContext): Reading {
+function parse(text: string, context: ReadContext): NotedReading {
   // Safeguards S5 and S21 (docs/safeguards.md): the length is checked before anything is read.
   if (text.length > context.limits.length) throw new DiceError(message('tooLong', { max: context.limits.length }));
   return new Parser(text, context).run();
+}
+
+/** Is this an explosion or a reroll of a face that the dice, from `low` to `high`, do not have? Only for a target that is a written number. */
+function neverActs(step: StepInput | undefined, low: number, high: number): boolean {
+  if (step?.type !== 'explode' && step?.type !== 'reroll') return false;
+  const { targets = [] } = step;
+  return targets.length > 0 && targets.every(({ op, value }) => {
+    const face = value.type === 'number' ? value.value : value.type === 'sign' && value.sign === '-' && value.expr.type === 'number' ? -value.expr.value : null;
+    if (face === null) return false;
+    if (op === '=') return face < low || face > high || !Number.isInteger(face);
+    if (op === '>' || op === '>=') return op === '>' ? high <= face : high < face;
+    return op === '<' ? low >= face : low > face;
+  });
 }
 
 class Parser {
@@ -62,19 +75,21 @@ class Parser {
   private depth = 0;
   /** Where the last part of the formula ended, spaces not included. */
   private end = 0;
+  /** What the person should know of a formula that rolls. */
+  private readonly notes: DiceMessage[] = [];
 
   constructor(text: string, context: ReadContext) {
     this.r = new TextReader(text);
     this.context = context;
   }
 
-  run(): Reading {
+  run(): NotedReading {
     const { r } = this;
     r.skipSpaces();
     if (r.done || r.peek() === '#') throw new DiceError(message('empty'));
     const tree = this.expr();
     if (!r.done && r.peek() !== '#') throw r.peek() === ')' ? new DiceError(message('unmatchedClose')) : r.unexpected();
-    return { tree, end: this.end };
+    return { tree, end: this.end, notes: this.notes };
   }
 
   // Calculations. Each one leaves the cursor after the spaces that follow it.
@@ -224,7 +239,7 @@ class Parser {
     const args = this.list();
     r.expect('}');
     const stepsStart = r.position;
-    const { steps } = this.modifiers('pool', null);
+    const { steps } = this.modifiers('pool', null, '');
     return build.group({ args, steps: args.length === 1 ? onePiece(steps) : steps, stepsStart, start, end: r.position });
   }
 
@@ -236,7 +251,7 @@ class Parser {
     const { build } = this.context;
     r.position++;
     const { faces, kind, highest } = this.faces();
-    const { steps, margin } = this.modifiers(kind, highest);
+    const { steps, margin } = this.modifiers(kind, highest, r.slice(start, r.position));
     const end = margin?.start ?? r.position;
     const dice = build.dice({ count, faces, steps, critical: { extremes: kind === 'die' }, start, end });
     if (!margin) return dice;
@@ -263,8 +278,8 @@ class Parser {
 
   // Modifiers
 
-  /** The modifiers at the cursor, which act from left to right. `highest` is the largest face, when it is known. */
-  private modifiers(kind: Kind, highest: number | null): Modified {
+  /** The modifiers at the cursor, which act from left to right. `highest` is the largest face, when it is known, and `dice` is the dice as they are written. */
+  private modifiers(kind: Kind, highest: number | null, dice: string): Modified {
     const { r } = this;
     const steps: StepInput[] = [];
     let margin: Modified['margin'] = null;
@@ -273,7 +288,7 @@ class Parser {
     let names: readonly string[] = [];
     while (isNameStart(r.peek())) {
       const start = r.position;
-      if (names.length === 0) names = this.names(kind);
+      if (names.length === 0) names = this.names(kind, dice);
       const [name] = names;
       names = names.slice(1);
       const external = MODIFIERS[kind].includes(name) ? undefined : this.context.modifiers.get(name);
@@ -292,8 +307,10 @@ class Parser {
         counted = { name, successes: [] };
       } else {
         const step = this.step(name, start, highest);
-        steps.push(...step);
         const [first] = step;
+        // A clamp before it gives the dice values that are not faces.
+        if (highest !== null && !steps.some(({ type }) => type === 'clamp') && neverActs(first, kind === 'fate' ? -1 : 1, highest)) this.notes.push(message('neverMatches', { text: r.slice(start, r.position), pos: start + 1 }));
+        steps.push(...step);
         if (COUNTS.has(name)) counted = { name, successes: first?.type === 'count' ? [...first.successes] : [] };
       }
       if (name === 'ms' && !counted) counted = { name, successes: [] };
@@ -306,15 +323,16 @@ class Parser {
    * The names of the modifiers in the letters at the cursor: `xodd` is `x` and `odd`. The names of the notation go first, so a modifier
    * of the program never changes how a formula without it reads.
    */
-  private names(kind: Kind): readonly string[] {
+  private names(kind: Kind, dice: string): readonly string[] {
     const { r } = this;
     const word = /^[a-z]*/i.exec(r.rest())?.[0] ?? '';
     const { modifiers } = this.context;
     const names = modifiers.has(word) ? [word] : (split(MODIFIERS[kind], word) ?? split([...MODIFIERS[kind], ...modifiers.keys()], word));
     if (names) return names;
-    // In a pool, a modifier that exists is only in the wrong place.
-    const other = kind === 'pool' ? split(ALL_MODIFIERS, word)?.find((name) => !MODIFIERS.pool.includes(name)) : undefined;
-    if (other !== undefined) throw new DiceError(message('modifierGroup', { name: other }));
+    // A modifier that exists is only in the wrong place.
+    const all = split(ALL_MODIFIERS, word) ?? [];
+    const at = all.findIndex((name) => !MODIFIERS[kind].includes(name));
+    if (at >= 0) throw new DiceError(kind === 'pool' ? message('modifierGroup', { name: all[at] }) : message('modifierDice', { name: all[at], pos: r.position + all.slice(0, at).join('').length + 1, dice }));
     let read = 0;
     for (let name = longest(MODIFIERS[kind], word); name !== null; name = longest(MODIFIERS[kind], word.slice(read))) read += name.length;
     r.position += read;
@@ -493,4 +511,5 @@ export const fvtt: Notation = {
   functions: FUNCTIONS,
   modifierNames: ALL_MODIFIERS,
   suggestsOthers: true,
+  canBeSuggested: true,
 };
