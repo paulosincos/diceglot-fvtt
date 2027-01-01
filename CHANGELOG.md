@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Fixed: `6d6xodd` explodes and counts the odd dice. Before, it was read as `xo`, `d` and `d`, and dropped two dice (DF10).
+- Fixed: `4d6min` and `4d6max` with no number are refused (SF2, DF11). Before, they did nothing. A formula that has one of them is an error now.
+- Fixed: `{3d6}dl1cs>5` is 0. Before, the piece that was dropped was counted.
+- Fixed: a modifier of the program can have another one right after it, as in `4d6topkh1`.
+- Fixed: the error of `{1d6, 1d6}df1` names `df`, and not a `d`.
+- After a comparison, a target can be below zero, as in `4dfr=-1`.
+
 ## 2.3.0
 
 2026-12-31

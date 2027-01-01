@@ -84,7 +84,6 @@ test('min and max replace a value', () => {
     ['3d6min3', [[6, 1, 3, 5]], 11],
     ['3d6max4', [[6, 1, 5, 6]], 9],
     ['3d6min2max4', [[6, 1, 3, 6]], 9],
-    ['2d6min', [[6, 1, 5]], 6],
   ]);
 });
 
@@ -278,6 +277,10 @@ test('a wrong formula says what is wrong', () => {
     '{1d6, 2}cs': 'conditionNumber',
     '1d6ms': 'conditionNumber',
     '1d6ms<3': 'conditionNumber',
+    '2d6min': 'conditionNumber',
+    '2d6max + 1': 'conditionNumber',
+    '2d6minkh': 'conditionNumber',
+    '4dfr=-': 'conditionNumber',
     '1d6x0=6': 'unexpected',
     '1d6rr2=1': 'unexpected',
     '1d20 fire': 'unexpected',
@@ -327,4 +330,101 @@ test('no text throws anything but the error of a formula', () => {
     if (engine.tryRoll(formula, { random: next, resolve: () => 3, limits: { dice: 200 } }).ok) rolled++;
   }
   assert.ok(rolled > 1000, `only ${rolled} formulas were rolled`);
+});
+
+/** What the error of a formula carries, or null when it rolls. */
+const error = (formula: string) => {
+  const result = engine.tryRoll(formula);
+  return result.ok ? null : result.error.vars;
+};
+
+test('the operators need no spaces, and spaces may come first', () => {
+  assert.deepEqual(['3*2', '6/2', '7%4', '3+2', '3-2'].map((formula) => total(formula)), [6, 3, 3, 5, 1]);
+  assert.equal(total(' 2d6', [[6, 3, 4]]), 7);
+});
+
+test('of two equal arguments, min and max take the first', () => {
+  for (const name of ['min', 'max']) assert.equal(engine.roll(`${name}(1d1,1d1)`).breakdown, `${name}([1],[1d])`);
+});
+
+test('an error says the condition, and the place, of what is wrong', () => {
+  assert.deepEqual(error('2d6x>'), { condition: 'x>' });
+  assert.deepEqual(error('2d6zz'), { name: 'zz', pos: 4 });
+});
+
+test('the longest and the deepest formula are read, and one more is not', () => {
+  assert.deepEqual([code('2d6', { limits: { length: 3 } }), code('2d6', { limits: { length: 2 } })], [null, 'tooLong']);
+  assert.deepEqual([code('(1)', { limits: { depth: 2 } }), code('(1)', { limits: { depth: 1 } })], [null, 'tooDeep']);
+});
+
+test('the letters are cut into the fewest modifiers, so odd and even are found after another one', () => {
+  all([
+    ['3d6xodd', [[6, 6, 1, 4, 3]], 2],
+    ['3d6x6odd', [[6, 6, 1, 4, 3]], 2],
+    ['3d6xeven', [[6, 6, 1, 4, 3]], 2],
+    ['2d6xoodd', [[6, 6, 1, 6]], 1],
+    ['3d6kodd', [[6, 1, 3, 5]], 1],
+    ['3d6rodd', [[6, 1, 3, 2, 4]], 1],
+    ['3d6dodd', [[6, 1, 3, 2]], 1],
+    ['4d6dd', [[6, 1, 2, 3, 4]], 7],
+    ['3d6dldh', [[6, 1, 3, 5]], 3],
+    ['1d20xokh', [[20, 20, 3]], 20],
+  ]);
+});
+
+test('a modifier of the program can be next to another one, and never changes a formula without it', () => {
+  const top = { takes: 'nothing', required: false, groups: true, average: false, apply: () => undefined } as const;
+  const modifiers = { add: { top } };
+  for (const formula of ['4d6topkh1', '4d6kh1top', '4d6khtop', '{1d6, 1d8}topkh']) assert.equal(code(formula, { modifiers }), null, formula);
+  assert.equal(total('4d6topkh1', [[6, 1, 2, 3, 4]], { modifiers }), 4);
+  assert.equal(total('3d6xodd', [[6, 6, 1, 4, 3]], { modifiers }), 2);
+  assert.equal(code('4d6topkh1'), 'unknownModifier');
+});
+
+test('an error names the modifier that is wrong, and not a piece of it', () => {
+  assert.deepEqual(error('{1d6,1d6}df1'), { name: 'df' });
+  assert.deepEqual(error('{1d6,1d6}cs>5df1'), { name: 'df' });
+  assert.deepEqual(error('{1d6,1d6}khx'), { name: 'x' });
+  assert.deepEqual(error('{1d6,1d6}zz'), { name: 'zz', pos: 10 });
+  assert.deepEqual(error('4d6khq1'), { name: 'q', pos: 6 });
+});
+
+test('a piece that left a pool of one expression is not counted', () => {
+  all([
+    ['{3d6}dl1cs>5', [[6, 1, 2, 3]], 0],
+    ['{3d6}kh0cs>5', [[6, 1, 2, 3]], 0],
+    ['{3d6}dlkh1cf>5', [[6, 1, 2, 3]], 0],
+    ['{3d6}dl2cs>5', [[6, 1, 2, 3]], 1],
+    ['{3d6}kh1cs>5', [[6, 1, 2, 3]], 1],
+    ['{1d6, 1d6}dl2cs>1', [[6, 2, 3]], 0],
+  ]);
+});
+
+test('a target can be below zero, after a comparison', () => {
+  all([
+    ['4dfr=-1', [[3, 1, 2, 3, 1], [3, 3, 2]], 2],
+    ['4dfrr<=-1', [[3, 1, 2, 3, 3], [3, 1, 2]], 2],
+    ['4dfr=(-1)', [[3, 1, 2, 3, 3], [3, 3]], 3],
+    ['{1d6 - 5, 2}cs>-1', [[6, 3]], 1],
+    // Without a comparison, the sign is the one of a calculation.
+    ['4d6cs-1', [[6, 6, 6, 1, 2]], 1],
+  ]);
+});
+
+test('each function of the page gives the value of its name', () => {
+  const values: [formula: string, value: number][] = [
+    ['acos(1)', 0], ['asin(1)', Math.PI / 2], ['atan(1)', Math.PI / 4], ['atan2(1, 2)', Math.atan2(1, 2)], ['cbrt(27)', 3], ['cos(0)', 1], ['exp(1)', Math.E], ['hypot(3, 4)', 5],
+    ['log(10)', Math.LN10], ['log10(1000)', 3], ['log2(8)', 3], ['sign(-5)', -1], ['sin(0)', 0], ['sin(1)', Math.sin(1)], ['tan(1)', Math.tan(1)],
+  ];
+  for (const [formula, value] of values) assert.ok(Math.abs((total(formula) as number) - value) < 1e-9, formula);
+});
+
+test('the highlight, the remainder and a count with a fraction', () => {
+  const highlight = (formula: string, ...dice: [number, ...number[]][]) => engine.roll(formula, { random: faces(...dice) }).highlight;
+  assert.deepEqual([highlight('1d20 + 1', [20, 20]), highlight('1d20', [20, 1]), highlight('2d20', [20, 20, 1]), highlight('1d20', [20, 7])], ['max', 'min', 'mixed', null]);
+  assert.equal(highlight('4df', [3, 3, 3, 1, 1]), null);
+  assert.equal(total('-7 % 4'), -3);
+  assert.equal(total('(5 / 2)d6', [[6, 1, 2, 3]]), 6);
+  assert.equal(total('4dfr', [[3, 1, 2, 3, 3, 3]]), 3);
+  assert.equal(code('2d6ms>=12'), 'conditionNumber');
 });
