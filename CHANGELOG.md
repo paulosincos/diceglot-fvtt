@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 2.4.0
+
+2027-01-01
+
 - Fixed: `6d6xodd` explodes and counts the odd dice. Before, it was read as `xo`, `d` and `d`, and dropped two dice (DF10).
 - Fixed: `4d6min` and `4d6max` with no number are refused (SF2, DF11). Before, they did nothing. A formula that has one of them is an error now.
 - Fixed: `{3d6}dl1cs>5` is 0. Before, the piece that was dropped was counted.
